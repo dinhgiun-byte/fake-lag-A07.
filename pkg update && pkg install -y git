@@ -1,0 +1,283 @@
+cd ~
+rm -rf Fake-Lag-A07
+git clone https://YOUR_TOKEN@github.com/dinhgiun-byte/Fake-Lag-A07.git
+cd Fake-Lag-A07
+
+mkdir -p app/src/main/java/com/kindmops/fakelag/a07 .github/workflows
+
+cat > settings.gradle <<'EOF'
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = "fakelag-a07"
+include(":app")
+EOF
+
+cat > build.gradle <<'EOF'
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+    id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+}
+EOF
+
+cat > app/build.gradle <<'EOF'
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+android {
+    namespace 'com.kindmops.fakelag.a07'
+    compileSdk 34
+    defaultConfig {
+        applicationId "com.kindmops.fakelag.a07"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+}
+dependencies {
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+}
+EOF
+
+cat > app/src/main/AndroidManifest.xml <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions"/>
+    <application android:allowBackup="false" android:label="FakeLag A07"
+        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <service android:name=".OverlayService" android:exported="false"/>
+        <provider android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false" android:enabled="true" android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+    </application>
+</manifest>
+EOF
+
+cat > app/src/main/java/com/kindmops/fakelag/a07/MainActivity.kt <<'EOF'
+package com.kindmops.fakelag.a07
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
+import rikka.shizuku.Shizuku
+
+class MainActivity : AppCompatActivity() {
+    private val REQ_SHIZUKU = 1001
+    private val PASSWORD = "Lương1987"
+    private lateinit var status: TextView
+    private lateinit var lockView: LinearLayout
+    private lateinit var mainView: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(48, 96, 48, 48)
+        }
+        lockView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val title = TextView(this).apply { text = "Nhập mật khẩu để vào"; textSize = 20f }
+        val input = EditText(this).apply {
+            hint = "Mật khẩu"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val btnUnlock = Button(this).apply {
+            text = "Mở khóa"
+            setOnClickListener {
+                if (input.text.toString() == PASSWORD) {
+                    lockView.visibility = LinearLayout.GONE
+                    mainView.visibility = LinearLayout.VISIBLE
+                } else {
+                    Toast.makeText(this@MainActivity, "Sai mật khẩu", Toast.LENGTH_SHORT).show()
+                    input.text.clear()
+                }
+            }
+        }
+        lockView.addView(title); lockView.addView(input); lockView.addView(btnUnlock)
+
+        mainView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = LinearLayout.GONE
+        }
+        status = TextView(this).apply { text = "Shizuku: chưa cấp quyền" }
+        val btnPerm = Button(this).apply {
+            text = "Cấp quyền Shizuku"
+            setOnClickListener {
+                if (Shizuku.isPreV11()) { status.text = "Shizuku quá cũ"; return@setOnClickListener }
+                if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED)
+                    Shizuku.requestPermission(REQ_SHIZUKU)
+                else status.text = "Shizuku: đã có quyền"
+            }
+        }
+        val btnOverlay = Button(this).apply {
+            text = "Bật Overlay"
+            setOnClickListener {
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")))
+                } else {
+                    startService(Intent(this@MainActivity, OverlayService::class.java))
+                    status.text = "Overlay đang chạy"
+                }
+            }
+        }
+        val btnStop = Button(this).apply {
+            text = "Tắt Overlay"
+            setOnClickListener {
+                stopService(Intent(this@MainActivity, OverlayService::class.java))
+                status.text = "Overlay đã tắt"
+            }
+        }
+        mainView.addView(status); mainView.addView(btnPerm)
+        mainView.addView(btnOverlay); mainView.addView(btnStop)
+
+        root.addView(lockView); root.addView(mainView)
+        setContentView(root)
+
+        Shizuku.addRequestPermissionResultListener { rc, gr ->
+            if (rc == REQ_SHIZUKU)
+                status.text = if (gr == PackageManager.PERMISSION_GRANTED)
+                    "Shizuku: đã cấp quyền" else "Shizuku: bị từ chối"
+        }
+    }
+}
+EOF
+
+cat > app/src/main/java/com/kindmops/fakelag/a07/OverlayService.kt <<'EOF'
+package com.kindmops.fakelag.a07
+
+import android.app.Service
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.view.*
+import android.widget.*
+import java.io.File
+
+class OverlayService : Service() {
+    private lateinit var wm: WindowManager
+    private lateinit var view: View
+    private lateinit var label: TextView
+    private var delayMs = 200
+    private val cfgFile = File("/data/local/tmp/fakelag_a07.cfg")
+    private val handler = Handler(Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            if (::view.isInitialized)
+                view.visibility = if (isFfForeground()) View.VISIBLE else View.GONE
+            handler.postDelayed(this, 1000)
+        }
+    }
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        showOverlay()
+        handler.post(poll)
+    }
+    private fun isFfForeground(): Boolean {
+        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val now = System.currentTimeMillis()
+        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 5000, now)
+        val top = stats?.maxByOrNull { it.lastTimeUsed }?.packageName ?: return false
+        return top.startsWith("com.dts.freefire") || top.startsWith("com.garena.game.kg")
+    }
+    private fun showOverlay() {
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 40; y = 200 }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 24)
+            setBackgroundColor(0xAA000000.toInt())
+        }
+        label = TextView(this).apply {
+            text = "FakeLag: ${delayMs}ms"; setTextColor(0xFFFFFFFF.toInt())
+        }
+        val seek = SeekBar(this).apply {
+            max = 1000; progress = delayMs
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    delayMs = p; label.text = "FakeLag: ${delayMs}ms"
+                    try { cfgFile.writeText("delay_ms=$delayMs\n") } catch (_: Exception) {}
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        layout.addView(label); layout.addView(seek)
+        view = layout; wm.addView(view, params)
+        try { cfgFile.writeText("delay_ms=$delayMs\n") } catch (_: Exception) {}
+    }
+    override fun onDestroy() {
+        handler.removeCallbacks(poll)
+        if (::view.isInitialized) wm.removeView(view)
+        super.onDestroy()
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+EOF
+
+cat > .github/workflows/build-apk.yml <<'EOF'
+name: Build FakeLag APK
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - run: gradle assembleDebug --stacktrace --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fakelag-a07-debug
+          path: app/build/outputs/apk/debug/*.apk
+EOF
+
+git config user.name "YOUR_NAME"
+git config user.email "YOUR_EMAIL"
+git add .
+git commit -m "init fakelag a07"
+git push
